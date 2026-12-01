@@ -77,6 +77,39 @@ describe('parseInboundCommand', () => {
     }))).toThrow('unsupported field')
   })
 
+  it('parses a supplement command', () => {
+    expect(parseInboundCommand(JSON.stringify({
+      v: 1,
+      type: 'supplement',
+      request_id: 'request-1',
+      text: 'correct course',
+    }))).toEqual({
+      v: PROTOCOL_VERSION,
+      type: 'supplement',
+      request_id: 'request-1',
+      text: 'correct course',
+    })
+  })
+
+  it('rejects a supplement command with unknown fields', () => {
+    expect(() => parseInboundCommand(JSON.stringify({
+      v: 1,
+      type: 'supplement',
+      request_id: 'request-1',
+      text: 'x',
+      secret: true,
+    }))).toThrow('unsupported field')
+  })
+
+  it('rejects a supplement command with an empty text', () => {
+    expect(() => parseInboundCommand(JSON.stringify({
+      v: 1,
+      type: 'supplement',
+      request_id: 'request-1',
+      text: '   ',
+    }))).toThrow('non-empty string')
+  })
+
   it('rejects unsupported transports and protocol versions', () => {
     expect(() => parseInboundCommand(JSON.stringify({
       v: 2,

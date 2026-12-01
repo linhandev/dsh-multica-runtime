@@ -487,6 +487,21 @@ async function stdio(ctx: Context): Promise<number> {
         resolveCommand(command)
         return
       }
+      if (command.type === 'supplement') {
+        const active = activeRef.current
+        if (active === undefined || command.request_id !== active.command.request_id || activeRef.finished) return
+        if (active.agent !== undefined && !active.cancelRequested) {
+          // steer() is the semantically correct surface: a running driver
+          // consumes it at its next step boundary (0.2.1 and 0.2.2 both
+          // expose it), whereas followup() queues an ordinary new turn whose
+          // wake behavior differs across DSH versions.
+          active.agent.steer(createUserMessage({
+            content: [{ type: 'text', text: command.text }],
+            source: { kind: 'user' },
+          }))
+        }
+        return
+      }
       const active = activeRef.current
       if (active === undefined || command.request_id !== active.command.request_id || activeRef.finished) return
       active.cancelRequested = true

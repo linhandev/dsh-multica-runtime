@@ -49,7 +49,14 @@ export interface CancelCommand {
   request_id: string
 }
 
-export type InboundCommand = ExecuteCommand | CancelCommand
+export interface SupplementCommand {
+  v: typeof PROTOCOL_VERSION
+  type: 'supplement'
+  request_id: string
+  text: string
+}
+
+export type InboundCommand = ExecuteCommand | CancelCommand | SupplementCommand
 
 export interface RuntimeModelFrame {
   id: string
@@ -244,6 +251,15 @@ export function parseInboundCommand(line: string): InboundCommand {
       v: PROTOCOL_VERSION,
       type,
       request_id: requiredString(command.request_id, 'cancel.request_id'),
+    }
+  }
+  if (type === 'supplement') {
+    assertOnlyKeys(command, ['v', 'type', 'request_id', 'text'], 'supplement command')
+    return {
+      v: PROTOCOL_VERSION,
+      type,
+      request_id: requiredString(command.request_id, 'supplement.request_id'),
+      text: requiredString(command.text, 'supplement.text'),
     }
   }
   if (type === 'execute') {

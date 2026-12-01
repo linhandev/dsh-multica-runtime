@@ -2,10 +2,26 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 
 /** The slice of DSH's optional `subagents` service this bridge drives. */
 export interface SubagentLifecycle {
-  /** Resolves true when a child settled and may have woken the parent for another round. */
-  waitForChildren(parent: Agent): Promise<boolean>
+  /** DSH <= 0.2.1: resolves true when a child settled and may have woken the parent for another round. */
+  waitForChildren?(parent: Agent): Promise<boolean>
+  /** DSH >= 0.2.2: joins progressing subagent tree work for its root. */
+  waitForTreeWork?(parent: Agent): Promise<boolean>
   /** Interrupt and settle every managed descendant of the given roots. */
   drainDescendants(parents: readonly Agent[]): Promise<void>
+}
+
+/**
+ * Join child work through whichever lifecycle method the mounted DSH version
+ * exposes. DSH 0.2.2 renamed `waitForChildren` to `waitForTreeWork`.
+ */
+async function waitForChildSettlement(
+  subagents: SubagentLifecycle | undefined,
+  parent: Agent,
+): Promise<boolean> {
+  if (!subagents) return false
+  if (typeof subagents.waitForTreeWork === 'function') return subagents.waitForTreeWork(parent)
+  if (typeof subagents.waitForChildren === 'function') return subagents.waitForChildren(parent)
+  return false
 }
 
 /** The agent surface the quiescence loop reads. */
@@ -44,7 +60,7 @@ export async function waitForQuiescence(
     if (await Promise.race([agent.whenIdle(), aborted]) === 'aborted') return 'cancelled'
     const idleSeq = agent.session.seq
     // Child settlement can wake the parent before the child wait observes it.
-    const children = await Promise.race([subagents?.waitForChildren(agent as Agent) ?? false, aborted])
+    const children = await Promise.race([waitForChildSettlement(subagents, agent as Agent), aborted])
     if (children === 'aborted') return 'cancelled'
     if (!children && agent.status === 'idle' && agent.session.seq === idleSeq) return 'settled'
   }

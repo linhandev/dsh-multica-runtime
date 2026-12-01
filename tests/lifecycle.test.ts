@@ -27,10 +27,45 @@ function lifecycle(waitForChildren: SubagentLifecycle['waitForChildren']): Subag
   return { waitForChildren, drainDescendants: vi.fn(() => Promise.resolve()) }
 }
 
+/** Build a 0.2.2-style lifecycle that exposes waitForTreeWork instead of waitForChildren. */
+function lifecycleTree(waitForTreeWork: SubagentLifecycle['waitForTreeWork']): SubagentLifecycle {
+  return { waitForTreeWork, drainDescendants: vi.fn(() => Promise.resolve()) }
+}
+
 describe('waitForQuiescence', () => {
   it('returns after one idle check when the profile mounts no subagents', async () => {
     const agent = fakeAgent()
     await expect(waitForQuiescence(undefined, view(agent), new AbortController().signal)).resolves.toBe('settled')
+    expect(agent.whenIdle).toHaveBeenCalledTimes(1)
+  })
+
+  it('prefers waitForTreeWork over waitForChildren on 0.2.2 runtimes', async () => {
+    const agent = fakeAgent()
+    const treeWait = vi.fn(() => Promise.resolve(false))
+    const childWait = vi.fn(() => Promise.resolve(true))
+    const subagents = { waitForChildren: childWait, waitForTreeWork: treeWait, drainDescendants: vi.fn(() => Promise.resolve()) }
+
+    await waitForQuiescence(subagents, view(agent), new AbortController().signal)
+
+    expect(treeWait).toHaveBeenCalledTimes(1)
+    expect(childWait).not.toHaveBeenCalled()
+  })
+
+  it('falls back to waitForChildren when waitForTreeWork is absent (0.2.1)', async () => {
+    const agent = fakeAgent()
+    const childWait = vi.fn(() => Promise.resolve(false))
+    const subagents = lifecycle(childWait)
+
+    await waitForQuiescence(subagents, view(agent), new AbortController().signal)
+
+    expect(childWait).toHaveBeenCalledTimes(1)
+  })
+
+  it('settles immediately when neither lifecycle method exists', async () => {
+    const agent = fakeAgent()
+    const subagents = { drainDescendants: vi.fn(() => Promise.resolve()) }
+
+    await expect(waitForQuiescence(subagents as unknown as SubagentLifecycle, view(agent), new AbortController().signal)).resolves.toBe('settled')
     expect(agent.whenIdle).toHaveBeenCalledTimes(1)
   })
 
