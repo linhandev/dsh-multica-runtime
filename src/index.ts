@@ -442,6 +442,38 @@ async function execute(ctx: Context, active: ActiveRun): Promise<number> {
   }
 }
 
+/**
+ * Deliver a supplement (steer) to the active run, if one is live and matches
+ * the request. Returns true when the message reached the agent; false means it
+ * was dropped (no active run, request_id mismatch, finished, cancelled, or the
+ * agent handle is not ready yet). Extracted from the stdin loop so the gating
+ * logic is unit-testable without booting the whole stdio protocol.
+ */
+export interface SupplementTarget {
+  command: { request_id: string }
+  agent?: Agent
+  cancelRequested: boolean
+}
+
+export function deliverSupplement(
+  active: SupplementTarget | undefined,
+  finished: boolean,
+  requestID: string,
+  text: string,
+): boolean {
+  if (active === undefined || requestID !== active.command.request_id || finished) return false
+  if (active.agent === undefined || active.cancelRequested) return false
+  // steer() is the semantically correct surface: a running driver consumes it
+  // at its next step boundary (0.2.1 and 0.2.2 both expose it), whereas
+  // followup() queues an ordinary new turn whose wake behavior differs across
+  // DSH versions.
+  active.agent.steer(createUserMessage({
+    content: [{ type: 'text', text }],
+    source: { kind: 'user' },
+  }))
+  return true
+}
+
 async function stdio(ctx: Context): Promise<number> {
   const forwarding = await installMulticaTerminalEnvironment(ctx)
   if (forwarding !== undefined && !forwarding.forwarded) {
@@ -488,18 +520,7 @@ async function stdio(ctx: Context): Promise<number> {
         return
       }
       if (command.type === 'supplement') {
-        const active = activeRef.current
-        if (active === undefined || command.request_id !== active.command.request_id || activeRef.finished) return
-        if (active.agent !== undefined && !active.cancelRequested) {
-          // steer() is the semantically correct surface: a running driver
-          // consumes it at its next step boundary (0.2.1 and 0.2.2 both
-          // expose it), whereas followup() queues an ordinary new turn whose
-          // wake behavior differs across DSH versions.
-          active.agent.steer(createUserMessage({
-            content: [{ type: 'text', text: command.text }],
-            source: { kind: 'user' },
-          }))
-        }
+        deliverSupplement(activeRef.current, activeRef.finished, command.request_id, command.text)
         return
       }
       const active = activeRef.current
